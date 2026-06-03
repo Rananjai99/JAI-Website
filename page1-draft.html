@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JAI — Page 1 Draft</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@100;300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* ── Langdon display font ── */
+    @font-face {
+      font-family: 'Langdon';
+      src: url('fonts/Langdon.otf') format('opentype');
+      font-weight: normal;
+      font-style: normal;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      background: #fff0cc;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 5vh 0 5vh 5vw;
+      overflow: hidden;
+      cursor: none;
+      transition: background 0.45s ease;
+    }
+
+    /* Blue hover: entire page goes blue */
+    body.theme-blue { background: #1341ff; }
+    body.theme-blue .canvas-card { background: #1341ff; }
+    body.theme-blue .cell { background: #1341ff; }
+
+    /* ── Cursor dot ── */
+    .cursor-dot {
+      position: fixed;
+      top: 0; left: 0;
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: rgba(80, 58, 8, 0.32);
+      pointer-events: none;
+      translate: -50% -50%;
+      z-index: 999;
+    }
+
+    /* ── Parallax wrapper ── */
+    .canvas-wrap {
+      position: relative;
+      flex-shrink: 0;
+      height: min(90vh, 1450px);
+      width: calc(min(90vh, 1450px) * 0.57011);
+      overflow: visible;
+      will-change: transform;
+    }
+
+    .canvas-card  { transition: background 0.45s ease; }
+    .cell         { transition: background 0.45s ease; }
+    .canvas-shadow { transition: background 0.45s ease; }
+    .cell-filled  { transition: background-color 0.45s ease; }
+
+    /* ── Shadow: right + bottom only ── */
+    .canvas-shadow {
+      position: absolute;
+      inset: 0;
+      background: rgba(88, 60, 6, 0.24);
+      filter: blur(38px);
+      transform: translate(26px, 26px);
+      z-index: 0;
+    }
+    .canvas-shadow::after {
+      content: '';
+      position: absolute;
+      inset: -30px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.64' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)' opacity='0.48'/%3E%3C/svg%3E");
+      background-size: 160px 160px;
+      mix-blend-mode: overlay;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+
+    /* ── Working canvas — flat 16-col × 7-row grid ── */
+    .canvas-card {
+      position: absolute;
+      inset: 0;
+      background: #fff0cc;
+      z-index: 1;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: repeat(16, 1fr);
+      grid-template-rows: 1fr 1fr 1fr 2fr 1fr 1fr 1fr;
+    }
+
+    /* Base cell */
+    .cell {
+      background: #fff0cc;
+      box-shadow: inset 0 0 0 0.5px rgba(22, 15, 3, 0.55);
+    }
+
+    /* ── Row 3 label cells: hex + colour name, each in its own box ───
+       The cell is split into two equal vertical strips.
+       Left strip  → hex code   (Montserrat, vertical bottom-to-top)
+       Right strip → colour name (Langdon,   vertical bottom-to-top)
+       A thin divider separates the two boxes.                        */
+    .cell-label {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      padding: 0;
+      overflow: hidden;
+    }
+    /* Each box occupies half the cell width, full cell height */
+    .cv-hex-box,
+    .cv-name-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    /* Thin divider between the two boxes */
+    .cv-hex-box {
+      border-right: 0.5px solid rgba(22, 15, 3, 0.55);
+    }
+    .cv-hex {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(4px, 0.46vw, 6.5px);
+      letter-spacing: 0.05em;
+      color: rgba(22, 15, 3, 0.75);
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);   /* → reads bottom-to-top */
+      line-height: 1;
+    }
+    .cv-name {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(4.5px, 0.52vw, 7.5px);
+      letter-spacing: 0.07em;
+      color: rgba(22, 15, 3, 0.90);
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      text-transform: uppercase;
+      line-height: 1;
+    }
+
+    /* ── Merged cell: logo lives here ── */
+    .merged-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;          /* animation clips to cell edges  */
+      box-shadow: inset 0 0 0 0.5px rgba(22, 15, 3, 0.55);
+    }
+    .merged-cell .logo-svg-wrap {
+      /* 330×650 in design space ≈ 80% cell-width × 90% cell-height */
+      width: 80%;
+      height: 90%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .merged-cell svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;         /* paths animate outside the svg box */
+      color: #1a1a1a;
+    }
+
+    /* ══════════════════════════════════════════════════════
+       LOGO SVG ANIMATION
+       ══════════════════════════════════════════════════════ */
+    .lp  { stroke-dasharray: 4000; stroke-dashoffset: 4000; }
+    .lc  { stroke-dasharray: 100;  stroke-dashoffset: 100;  }
+
+    /* A (lp1, lp2): rises from below */
+    .logo-animate .lp1 { animation: drawFromBelow 3s   cubic-bezier(0.4,0,0.2,1) 0.3s  both; }
+    .logo-animate .lp2 { animation: drawFromBelow 2.5s cubic-bezier(0.4,0,0.2,1) 0.8s  both; }
+    /* J (lp3) and I (lp4): descend from above */
+    .logo-animate .lp3 { animation: drawFromAboveJ 2s   cubic-bezier(0.4,0,0.2,1) 1.0s  both; }
+    .logo-animate .lp4 { animation: drawFromAbove  1.8s cubic-bezier(0.4,0,0.2,1) 1.0s  both; }
+    /* Dots: faster — appear while J & I are still mid-draw */
+    .logo-animate .lc  { animation: draw            0.55s ease-out               1.0s  both; }
+
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+
+    @keyframes drawFromBelow {
+      from { stroke-dashoffset: 4000; transform: translateY(200px); opacity: 0; }
+      8%   { opacity: 1; }
+      to   { stroke-dashoffset: 0;    transform: translateY(0);     opacity: 1; }
+    }
+    @keyframes drawFromAbove {
+      from { stroke-dashoffset: 4000; transform: translateY(-200px); opacity: 0; }
+      8%   { opacity: 1; }
+      to   { stroke-dashoffset: 0;    transform: translateY(0);      opacity: 1; }
+    }
+    /* J starts from same screen height as I — extra offset accounts for J's lower natural position */
+    @keyframes drawFromAboveJ {
+      from { stroke-dashoffset: 4000; transform: translateY(-476px); opacity: 0; }
+      8%   { opacity: 1; }
+      to   { stroke-dashoffset: 0;    transform: translateY(0);      opacity: 1; }
+    }
+
+    /* ── Colour-fill cells ─────────────────────────────────────────────── */
+    .cell-filled {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 0 0 0.5px rgba(22, 15, 3, 0.35);
+    }
+    .cell-fill-hex {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(4px, 0.44vw, 6px);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      line-height: 1;
+      opacity: 0.85;
+    }
+    /* Larger variant for tall cells (rows 4+5) */
+    .cell-fill-hex--lg {
+      font-size: clamp(6px, 0.7vw, 10px);
+    }
+
+    /* Right panel */
+    .right-panel {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ── Colour chooser ── */
+    .colour-chooser {
+      display: flex;
+      flex-direction: column;
+      gap: 2.4vh;
+    }
+    .chooser-label {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(7px, 0.85vw, 13px);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: rgba(22, 15, 3, 0.45);
+      margin-bottom: 0.6vh;
+    }
+    .colour-option {
+      display: flex;
+      align-items: center;
+      gap: 1.2vw;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      text-align: left;
+    }
+    .colour-option:hover .opt-name { color: rgba(22, 15, 3, 1); }
+    .colour-option:hover .opt-swatch { transform: scale(1.08); }
+    .opt-num {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(8px, 0.9vw, 14px);
+      color: rgba(22, 15, 3, 0.35);
+      letter-spacing: 0.1em;
+      width: 1.4em;
+      text-align: right;
+    }
+    .opt-swatch {
+      width: clamp(18px, 2vw, 30px);
+      height: clamp(18px, 2vw, 30px);
+      display: block;
+      box-shadow: inset 0 0 0 0.5px rgba(22,15,3,0.25);
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+    .opt-name {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 300;
+      font-size: clamp(9px, 1vw, 15px);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(22, 15, 3, 0.70);
+      transition: color 0.2s ease;
+    }
+    .opt-indicator {
+      font-family: 'Montserrat', sans-serif;
+      font-weight: 100;
+      font-size: clamp(8px, 0.9vw, 13px);
+      color: rgba(22, 15, 3, 0.55);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      margin-left: 0.2em;
+    }
+    .colour-option:hover .opt-indicator { opacity: 1; }
+    body.theme-blue .chooser-label,
+    body.theme-blue .opt-name,
+    body.theme-blue .opt-num,
+    body.theme-blue .opt-indicator { color: rgba(255, 255, 255, 0.75); }
+    body.theme-blue .opt-swatch { box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.3); }
+  </style>
+</head>
+<body>
+
+  <div class="cursor-dot" id="cursorDot"></div>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas-shadow"></div>
+    <div class="canvas-card" id="canvasCard"></div>
+  </div>
+
+  <div class="right-panel">
+    <div class="colour-chooser">
+      <p class="chooser-label">Choose a colour</p>
+      <button class="colour-option" onmouseenter="hoverTheme('blue')" onmouseleave="hoverTheme(null)" onclick="pickColour('blue')">
+        <span class="opt-num">1</span>
+        <span class="opt-swatch" style="background:#1341ff"></span>
+        <span class="opt-name">Blue</span>
+        <span class="opt-indicator">°</span>
+      </button>
+      <button class="colour-option" onmouseenter="hoverTheme('default')" onmouseleave="hoverTheme(null)" onclick="pickColour('default')">
+        <span class="opt-num">2</span>
+        <span class="opt-swatch" style="background:#1a1a1a"></span>
+        <span class="opt-name">Default</span>
+        <span class="opt-indicator">°</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // ── JAI logo SVG ──────────────────────────────────────────────────
+    const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760.57 1485.46">
+      <path class="lp lp1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        d="M537.89,1482.96V475.31c0-87.04-70.56-157.6-157.6-157.6s-157.6,70.56-157.6,157.6v1007.65"/>
+      <path class="lp lp2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        d="M419.69,322.67c-67.98,17.5-118.2,79.2-118.2,152.64v850.05"/>
+      <path class="lp lp3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        d="M160.1,732.88v592.47c0,87.04-70.56,157.6-157.6,157.6"/>
+      <path class="lp lp4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        d="M600.47,100.95v1224.41c0,87.04,70.56,157.6,157.6,157.6"/>
+      <circle class="lc" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        cx="600.47" cy="29.9" r="15"/>
+      <circle class="lc" fill="none" stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="7.5"
+        cx="160.1" cy="661.65" r="15"/>
+    </svg>`;
+
+    // ── Demo palette for row 3 labels (blue theme placeholder) ───────
+    // Format: { hex (no #), name (from thecolorapi.com), fetched flag }
+    const R3_COLORS = [
+      { hex: '3e68cf', name: 'Denim'      },
+      { hex: '1543e8', name: 'New Car'    },
+      { hex: '0c00ff', name: 'Blue'       },
+      { hex: '1341ff', name: 'Blue Ribbon'},
+    ];
+
+    // ── Colour name fetch (thecolorapi.com — CORS-open) ───────────────
+    // Call this to resolve a name dynamically when the hex is unknown.
+    async function fetchColorName(hex) {
+      try {
+        const r = await fetch(`https://www.thecolorapi.com/id?hex=${hex.replace('#','')}`);
+        const d = await r.json();
+        return d.name.value;
+      } catch { return hex.toUpperCase(); }
+    }
+
+    // ── Build grid ────────────────────────────────────────────────────
+    const card = document.getElementById('canvasCard');
+
+    function cell(colStart, colEnd, rowStart, rowEnd, extraClass) {
+      const d = document.createElement('div');
+      d.className = 'cell' + (extraClass ? ' ' + extraClass : '');
+      d.style.gridColumn = `${colStart} / ${colEnd}`;
+      d.style.gridRow    = `${rowStart} / ${rowEnd}`;
+      return d;
+    }
+
+    // Row 1 — full width
+    card.appendChild(cell(1, 17, 1, 2));
+
+    // Row 2 — 16 cells
+    for (let i = 0; i < 16; i++) card.appendChild(cell(i+1, i+2, 2, 3));
+
+    // Row 3 — 4 label cells (left) ────────────────────────────────────
+    // Each cell gets: hex code + colour name, vertical, Langdon font.
+    const R3_COL_STARTS = [1, 3, 5, 7];
+    R3_COL_STARTS.forEach((cs, i) => {
+      const c = cell(cs, cs+2, 3, 4, 'cell-label');
+      const { hex, name } = R3_COLORS[i];
+
+      const hexBox = document.createElement('div');
+      hexBox.className = 'cv-hex-box';
+      const hexSpan = document.createElement('span');
+      hexSpan.className = 'cv-hex';
+      hexSpan.textContent = hex.toUpperCase();
+      hexBox.appendChild(hexSpan);
+
+      const nameBox = document.createElement('div');
+      nameBox.className = 'cv-name-box';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'cv-name';
+      nameSpan.textContent = name;
+      nameBox.appendChild(nameSpan);
+
+      c.appendChild(hexBox);
+      c.appendChild(nameBox);
+      card.appendChild(c);
+    });
+
+    // Merged cell — JAI logo with animation ───────────────────────────
+    const merged = cell(9, 17, 3, 6, 'merged-cell');
+    const logoWrap = document.createElement('div');
+    logoWrap.className = 'logo-svg-wrap logo-animate';
+    logoWrap.innerHTML = LOGO_SVG;
+    merged.appendChild(logoWrap);
+    card.appendChild(merged);
+
+    // Lock paths after animation completes (5 s covers all timings)
+    setTimeout(() => {
+      logoWrap.classList.remove('logo-animate');
+      logoWrap.querySelectorAll('.lp, .lc').forEach(p => {
+        p.style.strokeDashoffset = '0';
+        p.style.transform = '';
+        p.style.opacity   = '1';
+      });
+    }, 5000);
+
+    // ── Colour utilities ─────────────────────────────────────────────────
+    // HSL ↔ hex conversions for perceptually smooth gradients
+    function hexToHsl(hex) {
+      const r=parseInt(hex.slice(0,2),16)/255, g=parseInt(hex.slice(2,4),16)/255, b=parseInt(hex.slice(4,6),16)/255;
+      const max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min;
+      const l=(max+min)/2;
+      let h=0, s=0;
+      if (d) {
+        s = d / (1 - Math.abs(2*l - 1));
+        if      (max===r) h = (((g-b)/d) % 6) * 60;
+        else if (max===g) h = ((b-r)/d + 2)   * 60;
+        else              h = ((r-g)/d + 4)   * 60;
+        if (h < 0) h += 360;
+      }
+      return [h, s, l];
+    }
+    function hslToHex(h, s, l) {
+      const c = s * (1 - Math.abs(2*l - 1));
+      const x = c * (1 - Math.abs((h/60) % 2 - 1));
+      const m = l - c/2;
+      let r,g,b;
+      if      (h<60)  { r=c; g=x; b=0; }
+      else if (h<120) { r=x; g=c; b=0; }
+      else if (h<180) { r=0; g=c; b=x; }
+      else if (h<240) { r=0; g=x; b=c; }
+      else if (h<300) { r=x; g=0; b=c; }
+      else            { r=c; g=0; b=x; }
+      return [(r+m)*255,(g+m)*255,(b+m)*255]
+        .map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2,'0'))
+        .join('');
+    }
+    // Interpolate two hex colours in HSL space (t = 0..1)
+    function hexLerpHsl(a, b, t) {
+      const [h1,s1,l1] = hexToHsl(a), [h2,s2,l2] = hexToHsl(b);
+      let dh = h2 - h1;
+      if (dh >  180) dh -= 360;
+      if (dh < -180) dh += 360;
+      return hslToHex(((h1 + dh*t) % 360 + 360) % 360, s1+(s2-s1)*t, l1+(l2-l1)*t);
+    }
+    function relativeLum(hex) {
+      return 0.299*parseInt(hex.slice(0,2),16)/255
+           + 0.587*parseInt(hex.slice(2,4),16)/255
+           + 0.114*parseInt(hex.slice(4,6),16)/255;
+    }
+    function filledCell(c1, c2, r1, r2, hex, showLabel=false, lgText=false) {
+      const d = cell(c1, c2, r1, r2, 'cell-filled');
+      d.style.background = '#' + hex;
+      if (showLabel) {
+        const s = document.createElement('span');
+        s.className = 'cell-fill-hex' + (lgText ? ' cell-fill-hex--lg' : '');
+        s.textContent = hex.toUpperCase();          // no # — matches row-3 label style
+        s.style.color = relativeLum(hex) > 0.45
+          ? 'rgba(22,15,3,0.75)' : 'rgba(255,255,255,0.85)';
+        d.appendChild(s);
+      }
+      return d;
+    }
+
+    // ── Multi-stop HSL lerp (for Default theme's row 8) ──────────────────
+    function multiStopLerp(stops, t) {
+      if (t <= stops[0].p) return stops[0].h;
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (t <= stops[i+1].p) {
+          const st = (t - stops[i].p) / (stops[i+1].p - stops[i].p);
+          return hexLerpHsl(stops[i].h, stops[i+1].h, st);
+        }
+      }
+      return stops[stops.length-1].h;
+    }
+
+    // ── Theme definitions ────────────────────────────────────────────────
+    const DEFAULT_ROW8_STOPS = [
+      {p:0, h:'ffc300'}, {p:.33, h:'ff44a1'}, {p:.66, h:'ff0073'}, {p:1, h:'ff0009'}
+    ];
+
+    const THEMES = {
+      blue: {
+        shadow:  'rgba(19, 65, 255, 0.32)',
+        row45:   ['1341ff', '2960ff'],
+        row6:    ['275cff', '0f37de', '3d74ff', '2252de'],
+        row7:    ['5487ff','3d73ff','1c45be','07259e','5285ff','3d73ff','0b2ebe','07259e','6696ff','5285ff','1c45be','15389e','79a4ff','6696ff','4d7abe','25499e'],
+        row8fn:  (i) => hexLerpHsl('1341ff', '5c8eff', i / 15)
+      },
+      default: {
+        shadow:  'rgba(180, 10, 10, 0.30)',
+        row45:   ['ffc300', 'ff44a1'],
+        row6:    ['ffca42', 'dea900', 'ff5eaa', 'de3a8b'],
+        row7:    ['ffd679','ffc042','be9200','9e7800','ff87bc','ff73b3','be3076','9e2062','ff769b','ff5d8e','be0054','9e005d','ff7766','ff5e4e','be0007','9e0003'],
+        row8fn:  (i) => multiStopLerp(DEFAULT_ROW8_STOPS, i / 15)
+      }
+    };
+
+    // ── Create dynamic colour cells, store refs ──────────────────────────
+    const shadow = document.querySelector('.canvas-shadow');
+
+    const cellR45L = filledCell(1, 5, 4, 5, THEMES.blue.row45[0]);
+    const cellR45R = filledCell(5, 9, 4, 5, THEMES.blue.row45[1]);
+    card.appendChild(cellR45L);
+    card.appendChild(cellR45R);
+
+    const cellsR6 = THEMES.blue.row6.map((hex, i) => {
+      const c = filledCell(1+i*2, 3+i*2, 5, 6, hex);
+      card.appendChild(c);
+      return c;
+    });
+
+    const cellsR7 = THEMES.blue.row7.map((hex, i) => {
+      const c = filledCell(i+1, i+2, 6, 7, hex);
+      card.appendChild(c);
+      return c;
+    });
+
+    const cellsR8 = Array.from({length: 16}, (_, i) => {
+      const c = filledCell(i+1, i+2, 7, 8, THEMES.blue.row8fn(i));
+      card.appendChild(c);
+      return c;
+    });
+
+    // ── Apply / hover theme ──────────────────────────────────────────────
+    function applyTheme(name) {
+      const t = THEMES[name];
+      cellR45L.style.background = '#' + t.row45[0];
+      cellR45R.style.background = '#' + t.row45[1];
+      t.row6.forEach((h, i) => { cellsR6[i].style.background = '#' + h; });
+      t.row7.forEach((h, i) => { cellsR7[i].style.background = '#' + h; });
+      for (let i = 0; i < 16; i++) cellsR8[i].style.background = '#' + t.row8fn(i);
+      shadow.style.background = t.shadow;
+    }
+
+    function hoverTheme(name) {
+      if (name === 'blue') {
+        document.body.classList.add('theme-blue');
+        applyTheme('blue');
+      } else if (name === 'default') {
+        document.body.classList.remove('theme-blue');
+        applyTheme('default');
+        shadow.style.background = THEMES.default.shadow;
+      } else {
+        // revert to default neutral: blue fills, cream bg
+        document.body.classList.remove('theme-blue');
+        applyTheme('blue');
+        shadow.style.background = 'rgba(88, 60, 6, 0.24)';
+      }
+    }
+
+
+    // ── Colour chooser navigation ─────────────────────────────────────
+    function pickColour(theme) {
+      window.location.href = 'index.html?theme=' + theme;
+    }
+
+    // ── Cursor repulsion animation ────────────────────────────────────
+    const dot  = document.getElementById('cursorDot');
+    const wrap = document.getElementById('canvasWrap');
+
+    let mouseX = window.innerWidth / 2, mouseY = window.innerHeight / 2;
+    let dotX = mouseX, dotY = mouseY;
+    let targetX = 0, targetY = 0;
+    let currentX = 0, currentY = 0;
+
+    const MAX_PX = 13;
+    const LERP   = 0.07;
+
+    document.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+    document.addEventListener('mouseleave', () => {
+      mouseX = window.innerWidth / 2;
+      mouseY = window.innerHeight / 2;
+    });
+
+    function tick() {
+      dotX += (mouseX - dotX) * 0.45;
+      dotY += (mouseY - dotY) * 0.45;
+      dot.style.left = dotX + 'px';
+      dot.style.top  = dotY + 'px';
+
+      const cx = window.innerWidth  / 2;
+      const cy = window.innerHeight / 2;
+      targetX  = -((mouseX - cx) / cx) * MAX_PX;
+      targetY  = -((mouseY - cy) / cy) * MAX_PX;
+      currentX += (targetX - currentX) * LERP;
+      currentY += (targetY - currentY) * LERP;
+      wrap.style.transform = `translate(${currentX.toFixed(3)}px, ${currentY.toFixed(3)}px)`;
+
+      requestAnimationFrame(tick);
+    }
+    tick();
+  </script>
+</body>
+</html>
